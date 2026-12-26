@@ -1,0 +1,344 @@
+"""Typed data model for multi-agent handoff contracts.
+
+A handoff is the moment one agent passes work to another. Most failures in
+multi-agent systems do not happen inside an agent; they happen between
+agents, when the receiving agent starts from missing context, stale state,
+or an unmet precondition and nobody notices until the final output is wrong.
+
+This module defines the contract the sender and receiver agree on, and the
+handoff payload that is checked against it. Everything is plain dataclasses
+so the core has zero third-party dependencies.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any
+
+
+class Severity(str, Enum):
+    ERROR = "error"
+    WARNING = "warning"
+
+
+class Decision(str, Enum):
+    ACCEPT = "accept"
+    ACCEPT_WITH_WARNINGS = "accept_with_warnings"
+    REJECT = "reject"
+
+
+class ViolationCode(str, Enum):
+    MISSING_FIELD = "missing_field"
+    TYPE_MISMATCH = "type_mismatch"
+    EMPTY_VALUE = "empty_value"
+    CONSTRAINT_VIOLATION = "constraint_violation"
+    STALE_STATE = "stale_state"
+    FUTURE_TIMESTAMP = "future_timestamp"
+    MISSING_ARTIFACT = "missing_artifact"
+    ARTIFACT_TYPE_MISMATCH = "artifact_type_mismatch"
+    CHECKSUM_MISMATCH = "checksum_mismatch"
+    DUPLICATE_ARTIFACT = "duplicate_artifact"
+    PRECONDITION_FAILED = "precondition_failed"
+    PRECONDITION_UNEVALUABLE = "precondition_unevaluable"
+    UNKNOWN_SENDER = "unknown_sender"
+    UNKNOWN_RECEIVER = "unknown_receiver"
+    CONTRACT_VERSION_MISMATCH = "contract_version_mismatch"
+    GOAL_MISMATCH = "goal_mismatch"
+    BUDGET_EXCEEDED = "budget_exceeded"
+    UNACKNOWLEDGED_RISK = "unacknowledged_risk"
+    EXPIRED_HANDOFF = "expired_handoff"
+
+
+@dataclass(frozen=True)
+class Violation:
+    code: ViolationCode
+    severity: Severity
+    path: str
+    message: str
+    expected: Any = None
+    actual: Any = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "code": self.code.value,
+            "severity": self.severity.value,
+            "path": self.path,
+            "message": self.message,
+            "expected": self.expected,
+            "actual": self.actual,
+        }
+
+
+@dataclass(frozen=True)
+class FieldSpec:
+    """One context field the receiver requires.
+
+    ``type_name`` is one of: string, integer, number, boolean, list, dict, any.
+    ``min_length``/``max_length`` apply to strings and lists.
+    ``minimum``/``maximum`` apply to numbers.
+    ``allowed`` restricts a scalar to an explicit set of values.
+    ``max_age_seconds`` makes a field freshness-checked against the
+    ``<name>_updated_at`` timestamp convention described in the README, or
+    against ``timestamp_field`` when given.
+    """
+
+    name: str
+    type_name: str = "any"
+    required: bool = True
+    allow_empty: bool = False
+    min_length: int | None = None
+    max_length: int | None = None
+    minimum: float | None = None
+    maximum: float | None = None
+    allowed: tuple[Any, ...] | None = None
+    max_age_seconds: float | None = None
+    timestamp_field: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "FieldSpec":
+        allowed = data.get("allowed")
+        return cls(
+            name=data["name"],
+            type_name=data.get("type", data.get("type_name", "any")),
+            required=bool(data.get("required", True)),
+            allow_empty=bool(data.get("allow_empty", False)),
+            min_length=data.get("min_length"),
+            max_length=data.get("max_length"),
+            minimum=data.get("minimum"),
+            maximum=data.get("maximum"),
+            allowed=tuple(allowed) if allowed is not None else None,
+            max_age_seconds=data.get("max_age_seconds"),
+            timestamp_field=data.get("timestamp_field"),
+        )
+
+
+@dataclass(frozen=True)
+class ArtifactSpec:
+    """An artifact (file, document, dataset, report) the receiver needs."""
+
+    name: str
+    media_type: str | None = None
+    required: bool = True
+    require_checksum: bool = False
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "ArtifactSpec":
+        return cls(
+            name=data["name"],
+            media_type=data.get("media_type"),
+            required=bool(data.get("required", True)),
+            require_checksum=bool(data.get("require_checksum", False)),
+        )
+
+
+@dataclass(frozen=True)
+class Precondition:
+    """A boolean expression over the handoff context, e.g.
+    ``tests_passing == true and coverage >= 0.8``.
+
+    Expressions are evaluated with a restricted AST walker; arbitrary code,
+    attribute access, and function calls are rejected, never executed.
+    """
+
+    expression: str
+    description: str = ""
+    severity: Severity = Severity.ERROR
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Precondition":
+        return cls(
+            expression=data["expression"],
+            description=data.get("description", ""),
+            severity=Severity(data.get("severity", "error")),
+        )
+
+
+@dataclass(frozen=True)
+class Contract:
+    contract_id: str
+    version: str
+    sender: str
+    receiver: str
+    goal: str = ""
+    fields: tuple[FieldSpec, ...] = ()
+    artifacts: tuple[ArtifactSpec, ...] = ()
+    preconditions: tuple[Precondition, ...] = ()
+    max_handoff_age_seconds: float | None = None
+    token_budget: int | None = None
+    require_risk_acknowledgement: bool = False
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Contract":
+        return cls(
+            contract_id=data["contract_id"],
+            version=str(data["version"]),
+            sender=data["sender"],
+            receiver=data["receiver"],
+            goal=data.get("goal", ""),
+            fields=tuple(FieldSpec.from_dict(f) for f in data.get("fields", [])),
+            artifacts=tuple(ArtifactSpec.from_dict(a) for a in data.get("artifacts", [])),
+            preconditions=tuple(
+                Precondition.from_dict(p) for p in data.get("preconditions", [])
+            ),
+            max_handoff_age_seconds=data.get("max_handoff_age_seconds"),
+            token_budget=data.get("token_budget"),
+            require_risk_acknowledgement=bool(
+                data.get("require_risk_acknowledgement", False)
+            ),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "contract_id": self.contract_id,
+            "version": self.version,
+            "sender": self.sender,
+            "receiver": self.receiver,
+            "goal": self.goal,
+            "fields": [
+                {
+                    "name": f.name,
+                    "type": f.type_name,
+                    "required": f.required,
+                    "allow_empty": f.allow_empty,
+                    "min_length": f.min_length,
+                    "max_length": f.max_length,
+                    "minimum": f.minimum,
+                    "maximum": f.maximum,
+                    "allowed": list(f.allowed) if f.allowed is not None else None,
+                    "max_age_seconds": f.max_age_seconds,
+                    "timestamp_field": f.timestamp_field,
+                }
+                for f in self.fields
+            ],
+            "artifacts": [
+                {
+                    "name": a.name,
+                    "media_type": a.media_type,
+                    "required": a.required,
+                    "require_checksum": a.require_checksum,
+                }
+                for a in self.artifacts
+            ],
+            "preconditions": [
+                {
+                    "expression": p.expression,
+                    "description": p.description,
+                    "severity": p.severity.value,
+                }
+                for p in self.preconditions
+            ],
+            "max_handoff_age_seconds": self.max_handoff_age_seconds,
+            "token_budget": self.token_budget,
+            "require_risk_acknowledgement": self.require_risk_acknowledgement,
+        }
+
+
+@dataclass(frozen=True)
+class Artifact:
+    name: str
+    media_type: str | None = None
+    uri: str | None = None
+    checksum_sha256: str | None = None
+    # Optional inline content; when present its SHA-256 is recomputed and
+    # compared with checksum_sha256 so a corrupted artifact is caught.
+    content: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Artifact":
+        return cls(
+            name=data["name"],
+            media_type=data.get("media_type"),
+            uri=data.get("uri"),
+            checksum_sha256=data.get("checksum_sha256"),
+            content=data.get("content"),
+        )
+
+
+@dataclass
+class Handoff:
+    handoff_id: str
+    contract_id: str
+    contract_version: str
+    sender: str
+    receiver: str
+    goal: str = ""
+    context: dict[str, Any] = field(default_factory=dict)
+    artifacts: list[Artifact] = field(default_factory=list)
+    created_at: datetime | None = None
+    tokens_used: int | None = None
+    risks: list[str] = field(default_factory=list)
+    acknowledged_risks: list[str] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Handoff":
+        created = data.get("created_at")
+        return cls(
+            handoff_id=data["handoff_id"],
+            contract_id=data["contract_id"],
+            contract_version=str(data["contract_version"]),
+            sender=data["sender"],
+            receiver=data["receiver"],
+            goal=data.get("goal", ""),
+            context=dict(data.get("context", {})),
+            artifacts=[Artifact.from_dict(a) for a in data.get("artifacts", [])],
+            created_at=parse_timestamp(created) if created else None,
+            tokens_used=data.get("tokens_used"),
+            risks=list(data.get("risks", [])),
+            acknowledged_risks=list(data.get("acknowledged_risks", [])),
+        )
+
+
+@dataclass(frozen=True)
+class VerificationReport:
+    handoff_id: str
+    contract_id: str
+    decision: Decision
+    violations: tuple[Violation, ...]
+    checked_at: datetime
+    duration_ms: float
+
+    @property
+    def errors(self) -> tuple[Violation, ...]:
+        return tuple(v for v in self.violations if v.severity is Severity.ERROR)
+
+    @property
+    def warnings(self) -> tuple[Violation, ...]:
+        return tuple(v for v in self.violations if v.severity is Severity.WARNING)
+
+    @property
+    def accepted(self) -> bool:
+        return self.decision is not Decision.REJECT
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "handoff_id": self.handoff_id,
+            "contract_id": self.contract_id,
+            "decision": self.decision.value,
+            "accepted": self.accepted,
+            "error_count": len(self.errors),
+            "warning_count": len(self.warnings),
+            "violations": [v.to_dict() for v in self.violations],
+            "checked_at": self.checked_at.isoformat(),
+            "duration_ms": round(self.duration_ms, 3),
+        }
+
+
+def parse_timestamp(value: Any) -> datetime | None:
+    """Parse an ISO-8601 string or epoch seconds into an aware datetime."""
+    if value is None:
+        return None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return datetime.fromtimestamp(float(value), tz=timezone.utc)
+    if isinstance(value, str):
+        text = value.strip()
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        try:
+            parsed = datetime.fromisoformat(text)
+        except ValueError:
+            return None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed
+    return None

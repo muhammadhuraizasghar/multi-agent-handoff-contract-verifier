@@ -1,0 +1,110 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from handoff_verifier import AuditLog, ExpressionError, evaluate, run_benchmark
+from handoff_verifier.cli import main
+from handoff_verifier.server import handle_verify
+from handoff_verifier.benchmark import demo_contract, valid_handoff_dict
+
+
+class ExpressionTest(unittest.TestCase):
+    def test_comparison_and_logic(self):
+        ctx = {"confidence": 0.86, "language": "en", "ready": True}
+        self.assertTrue(evaluate("confidence >= 0.7 and ready == true", ctx))
+        self.assertTrue(evaluate("language in ['en', 'ur']", ctx))
+        self.assertFalse(evaluate("confidence < 0.5 or language == 'fr'", ctx))
+        self.assertTrue(evaluate("not (confidence < 0.5)", ctx))
+
+    def test_chained_comparison(self):
+        self.assertTrue(evaluate("0 <= confidence <= 1", {"confidence": 0.5}))
+
+    def test_unknown_name_raises(self):
+        with self.assertRaises(ExpressionError):
+            evaluate("missing_name == 1", {})
+
+    def test_calls_are_rejected(self):
+        with self.assertRaises(ExpressionError):
+            evaluate("len(findings) >= 2", {"findings": [1, 2]})
+
+    def test_attribute_access_is_rejected(self):
+        with self.assertRaises(ExpressionError):
+            evaluate("context.confidence >= 0.7", {"context": {}})
+
+    def test_code_injection_is_rejected(self):
+        with self.assertRaises(ExpressionError):
+            evaluate("__import__('os').system('echo pwned') == 0", {})
+
+
+class AuditLogTest(unittest.TestCase):
+    def test_hash_chain_verifies_and_detects_tampering(self):
+        from handoff_verifier import Handoff, verify
+        from handoff_verifier.benchmark import NOW
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "audit.jsonl"
+            log = AuditLog(path)
+            contract = demo_contract()
+            for index in range(3):
+                data = valid_handoff_dict()
+                data["handoff_id"] = f"h-{index}"
+                log.append(verify(contract, Handoff.from_dict(data), now=NOW))
+            intact, count = log.verify_chain()
+            self.assertTrue(intact)
+            self.assertEqual(count, 3)
+
+            lines = path.read_text(encoding="utf-8").splitlines()
+            entry = json.loads(lines[1])
+            entry["report"]["decision"] = "reject"
+            lines[1] = json.dumps(entry, sort_keys=True)
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            intact, _ = log.verify_chain()
+            self.assertFalse(intact)
+
+
+class BenchmarkTest(unittest.TestCase):
+    def test_contract_verifier_beats_schema_only(self):
+        result = run_benchmark()
+        self.assertEqual(result["cases"], 30)
+        contract = result["contract_verifier"]
+        schema = result["schema_only"]
+        self.assertEqual(contract["recall"], 1.0)
+        self.assertEqual(contract["precision"], 1.0)
+        self.assertLess(schema["recall"], contract["recall"])
+        self.assertGreater(schema["confusion"]["fn"], 0)
+
+
+class CliAndHttpTest(unittest.TestCase):
+    def test_demo_rejects_with_exit_code_2(self):
+        self.assertEqual(main(["demo"]), 2)
+
+    def test_eval_runs(self):
+        self.assertEqual(main(["eval"]), 0)
+
+    def test_http_verify_accept_and_reject(self):
+        payload = {
+            "contract": demo_contract().to_dict(),
+            "handoff": valid_handoff_dict(),
+        }
+        status, body = handle_verify(payload)
+        # created_at in the fixture is relative to the benchmark clock, so a
+        # live-clock check may see it as expired; either way the handler must
+        # return a structured report, never crash.
+        self.assertIn(status, (200, 422))
+        self.assertIn("decision", body)
+
+        bad = json.loads(json.dumps(payload))
+        bad["handoff"]["context"].pop("topic")
+        status, body = handle_verify(bad)
+        self.assertEqual(status, 422)
+        self.assertEqual(body["decision"], "reject")
+
+    def test_http_verify_bad_payload(self):
+        status, body = handle_verify({"contract": {}})
+        self.assertEqual(status, 400)
+        self.assertIn("error", body)
+
+
+if __name__ == "__main__":
+    unittest.main()

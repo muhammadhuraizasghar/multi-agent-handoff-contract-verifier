@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "multi-agent-handoff-contract-verifier"
+version = "0.1.0"
+description = "Verify task handoffs between LLM agents against typed contracts, catching missing context, stale state, and unmet preconditions before the next agent runs"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "PolyForm-Noncommercial-1.0.0" }
+authors = [{ name = "Muhammad Huraiz Asghar" }]
+keywords = ["ai-agents", "llm", "multi-agent", "guardrails", "contracts", "verification"]
+dependencies = []
+
+[project.optional-dependencies]
+api = ["fastapi>=0.110", "uvicorn>=0.29"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+handoff-verifier = "handoff_verifier.cli:main"
+
+[project.urls]
+Repository = "https://github.com/muhammadhuraizasghar/multi-agent-handoff-contract-verifier"
+
+[tool.setuptools.packages.find]
+where = ["src"]

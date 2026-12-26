@@ -1,0 +1,36 @@
+{
+  "handoff_id": "h-000",
+  "contract_id": "research-to-writer",
+  "contract_version": "1.2",
+  "sender": "research-agent",
+  "receiver": "writer-agent",
+  "goal": "Write a sourced summary of the findings",
+  "context": {
+    "topic": "agent handoff failures",
+    "findings": [
+      "missing context",
+      "stale state"
+    ],
+    "confidence": 0.86,
+    "language": "en",
+    "source_snapshot": "snapshot-42",
+    "source_snapshot_updated_at": "2026-12-25T11:50:00+00:00"
+  },
+  "artifacts": [
+    {
+      "name": "evidence-pack",
+      "media_type": "application/json",
+      "uri": "artifact://evidence-pack",
+      "checksum_sha256": "8d322ce3b8a2fd1899e878e253663923af9a47ef680305ad912142895dd5090c",
+      "content": "{\"sources\": [\"a\", \"b\"]}"
+    }
+  ],
+  "created_at": "2026-12-25T11:55:00+00:00",
+  "tokens_used": 8400,
+  "risks": [
+    "one source is a preprint"
+  ],
+  "acknowledged_risks": [
+    "one source is a preprint"
+  ]
+}

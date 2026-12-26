@@ -1,0 +1,113 @@
+{
+  "contract_id": "research-to-writer",
+  "version": "1.2",
+  "sender": "research-agent",
+  "receiver": "writer-agent",
+  "goal": "Write a sourced summary of the findings",
+  "fields": [
+    {
+      "name": "topic",
+      "type": "string",
+      "required": true,
+      "allow_empty": false,
+      "min_length": 3,
+      "max_length": null,
+      "minimum": null,
+      "maximum": null,
+      "allowed": null,
+      "max_age_seconds": null,
+      "timestamp_field": null
+    },
+    {
+      "name": "findings",
+      "type": "list",
+      "required": true,
+      "allow_empty": false,
+      "min_length": 2,
+      "max_length": null,
+      "minimum": null,
+      "maximum": null,
+      "allowed": null,
+      "max_age_seconds": null,
+      "timestamp_field": null
+    },
+    {
+      "name": "confidence",
+      "type": "number",
+      "required": true,
+      "allow_empty": false,
+      "min_length": null,
+      "max_length": null,
+      "minimum": 0,
+      "maximum": 1,
+      "allowed": null,
+      "max_age_seconds": null,
+      "timestamp_field": null
+    },
+    {
+      "name": "language",
+      "type": "string",
+      "required": true,
+      "allow_empty": false,
+      "min_length": null,
+      "max_length": null,
+      "minimum": null,
+      "maximum": null,
+      "allowed": [
+        "en",
+        "ur"
+      ],
+      "max_age_seconds": null,
+      "timestamp_field": null
+    },
+    {
+      "name": "source_snapshot",
+      "type": "string",
+      "required": true,
+      "allow_empty": false,
+      "min_length": null,
+      "max_length": null,
+      "minimum": null,
+      "maximum": null,
+      "allowed": null,
+      "max_age_seconds": 3600,
+      "timestamp_field": null
+    },
+    {
+      "name": "reviewer_notes",
+      "type": "string",
+      "required": false,
+      "allow_empty": false,
+      "min_length": null,
+      "max_length": null,
+      "minimum": null,
+      "maximum": null,
+      "allowed": null,
+      "max_age_seconds": null,
+      "timestamp_field": null
+    }
+  ],
+  "artifacts": [
+    {
+      "name": "evidence-pack",
+      "media_type": "application/json",
+      "required": true,
+      "require_checksum": true
+    }
+  ],
+  "preconditions": [
+    {
+      "expression": "confidence >= 0.7",
+      "description": "writer only starts from findings the researcher is at least 70 percent confident in",
+      "severity": "error"
+    },
+    {
+      "expression": "language in ['en', 'ur']",
+      "description": "writer supports English and Urdu only",
+      "severity": "error"
+    }
+  ],
+  "max_handoff_age_seconds": 1800,
+  "token_budget": 20000,
+  "require_risk_acknowledgement": true
+}
