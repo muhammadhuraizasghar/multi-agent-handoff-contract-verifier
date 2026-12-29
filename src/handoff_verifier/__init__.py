@@ -18,7 +18,7 @@ from .models import (
 )
 from .verifier import schema_only_verify, verify
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "Artifact",

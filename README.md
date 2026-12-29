@@ -40,7 +40,7 @@ deterministically, with no model call in the loop:
 | --- | --- |
 | Context fields | required presence, declared type, non-empty, string/list length bounds, numeric range, allowed values |
 | Freshness | per-field maximum age via `<field>_updated_at` timestamps, future-timestamp warnings, whole-handoff expiry |
-| Artifacts | required artifacts attached, media type match, SHA-256 checksum present and recomputed against inline content, duplicates |
+| Artifacts | required artifacts attached, media type match, SHA-256 checksum well-formed and recomputed against inline content, identical duplicates warned, conflicting duplicates rejected |
 | Preconditions | boolean expressions over the context (`confidence >= 0.7`, `language in ['en', 'ur']`) evaluated by a restricted AST walker, never `eval` |
 | Identity | contracted sender and receiver, contract id and version match, goal drift warning |
 | Budgets and risks | sender token budget headroom, declared risks acknowledged by the receiver |
@@ -56,17 +56,17 @@ is later blamed for a bad outcome.
 
 ## Measured results
 
-Labeled benchmark of 30 deterministic cases (20 should reject, 10 should
-accept, including 5 warning-level handoffs that must still be accepted),
+Labeled benchmark of 34 deterministic cases (23 should reject, 11 should
+accept, including 6 warning-level handoffs that must still be accepted),
 compared against a schema-only baseline that checks required fields and
 declared types, which is what most teams actually ship:
 
 | Verifier | Precision | Recall | F1 | Accuracy | Confusion (tp/fp/tn/fn) |
 | --- | ---: | ---: | ---: | ---: | --- |
-| Contract verifier | 1.000 | 1.000 | 1.000 | 1.000 | 20/0/10/0 |
-| Schema-only baseline | 1.000 | 0.250 | 0.400 | 0.500 | 5/0/10/15 |
+| Contract verifier | 1.000 | 1.000 | 1.000 | 1.000 | 23/0/11/0 |
+| Schema-only baseline | 1.000 | 0.217 | 0.357 | 0.471 | 5/0/11/18 |
 
-Schema-only validation misses 15 of the 20 broken handoffs, because the
+Schema-only validation misses 18 of the 23 broken handoffs, because the
 fields are present and typed while the state inside them is stale,
 contradictory, corrupted, or incomplete. Median verification latency is
 about 0.05 ms per handoff, so the check costs nothing next to one model call.
@@ -187,7 +187,7 @@ src/handoff_verifier/
   cli.py          demo / eval / verify / serve commands
   server.py       zero-dependency HTTP API
   api.py          optional FastAPI application
-tests/            41 tests, standard-library unittest, pytest compatible
+tests/            47 tests, standard-library unittest, pytest compatible
 examples/         contract and handoff JSON you can run immediately
 docs/             project PDF
 ```
@@ -199,6 +199,18 @@ PYTHONPATH=src python3 -m unittest discover -s tests
 # or, with the dev extra installed:
 pip install '.[dev]' && PYTHONPATH=src pytest
 ```
+
+## Conflicting duplicates fail closed
+
+Attaching the same artifact twice used to be a warning, and only the last
+copy was checked. That meant a clean second copy could hide a corrupted or
+different first copy, and the receiver had no way to know which one was
+authoritative. Now every copy is checked: identical duplicates still warn,
+but copies that disagree on media type, URI, checksum, or content reject
+the handoff with `conflicting_artifact`. The same release rejects malformed
+SHA-256 checksums even without inline content, negative `tokens_used`, and
+non-finite numeric fields such as NaN confidence, and warns when a handoff
+claims to have been created in the future.
 
 ## Limitations
 

@@ -8,6 +8,8 @@ failures that baseline misses, which is the whole point of this project.
 from __future__ import annotations
 
 import hashlib
+import math
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -114,6 +116,17 @@ def _check_field(
                 )
             )
     if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if isinstance(value, float) and not math.isfinite(value):
+            out.append(
+                Violation(
+                    ViolationCode.CONSTRAINT_VIOLATION,
+                    Severity.ERROR,
+                    path,
+                    f"field '{spec.name}' must be a finite number, got {value}",
+                    actual=str(value),
+                )
+            )
+            return
         if spec.minimum is not None and value < spec.minimum:
             out.append(
                 Violation(
@@ -246,23 +259,46 @@ def verify(
     for spec in contract.fields:
         _check_field(spec, handoff, now, violations)
 
-    seen: set[str] = set()
-    by_name = {}
+    # Every attached copy is checked, not only the last one with a given
+    # name. Checking only the last copy would let a clean duplicate hide a
+    # corrupted or different first copy, and the receiver cannot know which
+    # copy it is supposed to read. Identical duplicates stay a warning;
+    # duplicates that disagree on media type, URI, checksum, or content are
+    # a conflict and reject the handoff.
+    by_name: dict[str, list] = {}
     for artifact in handoff.artifacts:
-        if artifact.name in seen:
+        by_name.setdefault(artifact.name, []).append(artifact)
+    for name, copies in by_name.items():
+        if len(copies) < 2:
+            continue
+        signatures = {
+            (c.media_type, c.uri, (c.checksum_sha256 or "").lower() or None, c.content)
+            for c in copies
+        }
+        if len(signatures) > 1:
+            violations.append(
+                Violation(
+                    ViolationCode.CONFLICTING_ARTIFACT,
+                    Severity.ERROR,
+                    f"artifacts.{name}",
+                    f"artifact '{name}' is attached {len(copies)} times with "
+                    "different media type, URI, checksum, or content; the "
+                    "receiver cannot tell which copy is authoritative",
+                    actual=len(copies),
+                )
+            )
+        else:
             violations.append(
                 Violation(
                     ViolationCode.DUPLICATE_ARTIFACT,
                     Severity.WARNING,
-                    f"artifacts.{artifact.name}",
-                    f"artifact '{artifact.name}' is attached more than once",
+                    f"artifacts.{name}",
+                    f"artifact '{name}' is attached more than once",
                 )
             )
-        seen.add(artifact.name)
-        by_name[artifact.name] = artifact
     for spec in contract.artifacts:
-        artifact = by_name.get(spec.name)
-        if artifact is None:
+        copies = by_name.get(spec.name, [])
+        if not copies:
             if spec.required:
                 violations.append(
                     Violation(
@@ -274,40 +310,54 @@ def verify(
                     )
                 )
             continue
-        if spec.media_type and artifact.media_type != spec.media_type:
-            violations.append(
-                Violation(
-                    ViolationCode.ARTIFACT_TYPE_MISMATCH,
-                    Severity.ERROR,
-                    f"artifacts.{spec.name}",
-                    f"artifact '{spec.name}' media type is {artifact.media_type!r}, "
-                    f"contract requires {spec.media_type!r}",
-                    expected=spec.media_type,
-                    actual=artifact.media_type,
+        for artifact in copies:
+            if spec.media_type and artifact.media_type != spec.media_type:
+                violations.append(
+                    Violation(
+                        ViolationCode.ARTIFACT_TYPE_MISMATCH,
+                        Severity.ERROR,
+                        f"artifacts.{spec.name}",
+                        f"artifact '{spec.name}' media type is {artifact.media_type!r}, "
+                        f"contract requires {spec.media_type!r}",
+                        expected=spec.media_type,
+                        actual=artifact.media_type,
+                    )
                 )
-            )
-        if spec.require_checksum and not artifact.checksum_sha256:
-            violations.append(
-                Violation(
-                    ViolationCode.CHECKSUM_MISMATCH,
-                    Severity.ERROR,
-                    f"artifacts.{spec.name}",
-                    f"artifact '{spec.name}' has no SHA-256 checksum",
-                )
-            )
-        if artifact.content is not None and artifact.checksum_sha256:
-            digest = hashlib.sha256(artifact.content.encode("utf-8")).hexdigest()
-            if digest != artifact.checksum_sha256.lower():
+            if spec.require_checksum and not artifact.checksum_sha256:
                 violations.append(
                     Violation(
                         ViolationCode.CHECKSUM_MISMATCH,
                         Severity.ERROR,
                         f"artifacts.{spec.name}",
-                        f"artifact '{spec.name}' content does not match its checksum",
-                        expected=artifact.checksum_sha256,
-                        actual=digest,
+                        f"artifact '{spec.name}' has no SHA-256 checksum",
                     )
                 )
+            elif artifact.checksum_sha256 and not re.fullmatch(
+                r"[0-9a-fA-F]{64}", artifact.checksum_sha256
+            ):
+                violations.append(
+                    Violation(
+                        ViolationCode.CHECKSUM_MISMATCH,
+                        Severity.ERROR,
+                        f"artifacts.{spec.name}",
+                        f"artifact '{spec.name}' checksum is not a 64-character "
+                        "hex SHA-256 digest",
+                        actual=artifact.checksum_sha256,
+                    )
+                )
+            if artifact.content is not None and artifact.checksum_sha256:
+                digest = hashlib.sha256(artifact.content.encode("utf-8")).hexdigest()
+                if digest != artifact.checksum_sha256.lower():
+                    violations.append(
+                        Violation(
+                            ViolationCode.CHECKSUM_MISMATCH,
+                            Severity.ERROR,
+                            f"artifacts.{spec.name}",
+                            f"artifact '{spec.name}' content does not match its checksum",
+                            expected=artifact.checksum_sha256,
+                            actual=digest,
+                        )
+                    )
 
     for precondition in contract.preconditions:
         try:
@@ -335,9 +385,23 @@ def verify(
                 )
             )
 
-    if contract.max_handoff_age_seconds is not None and handoff.created_at is not None:
+    if handoff.created_at is not None:
         age = (now - handoff.created_at).total_seconds()
-        if age > contract.max_handoff_age_seconds:
+        if age < -60:
+            violations.append(
+                Violation(
+                    ViolationCode.FUTURE_TIMESTAMP,
+                    Severity.WARNING,
+                    "created_at",
+                    f"handoff created_at is {-age:.0f}s in the future; check "
+                    "clock skew or a replayed handoff before trusting its age",
+                    actual=handoff.created_at.isoformat(),
+                )
+            )
+        elif (
+            contract.max_handoff_age_seconds is not None
+            and age > contract.max_handoff_age_seconds
+        ):
             violations.append(
                 Violation(
                     ViolationCode.EXPIRED_HANDOFF,
@@ -350,7 +414,22 @@ def verify(
                 )
             )
 
-    if contract.token_budget is not None and handoff.tokens_used is not None:
+    if handoff.tokens_used is not None and (
+        isinstance(handoff.tokens_used, bool)
+        or not isinstance(handoff.tokens_used, int)
+        or handoff.tokens_used < 0
+    ):
+        violations.append(
+            Violation(
+                ViolationCode.CONSTRAINT_VIOLATION,
+                Severity.ERROR,
+                "tokens_used",
+                f"tokens_used must be a non-negative integer, got "
+                f"{handoff.tokens_used!r}",
+                actual=handoff.tokens_used,
+            )
+        )
+    elif contract.token_budget is not None and handoff.tokens_used is not None:
         if handoff.tokens_used > contract.token_budget:
             violations.append(
                 Violation(

@@ -66,7 +66,7 @@ class AuditLogTest(unittest.TestCase):
 class BenchmarkTest(unittest.TestCase):
     def test_contract_verifier_beats_schema_only(self):
         result = run_benchmark()
-        self.assertEqual(result["cases"], 30)
+        self.assertEqual(result["cases"], 34)
         contract = result["contract_verifier"]
         schema = result["schema_only"]
         self.assertEqual(contract["recall"], 1.0)

@@ -1,5 +1,6 @@
 import copy
 import hashlib
+import math
 import unittest
 from datetime import timedelta
 
@@ -137,6 +138,38 @@ class ArtifactChecksTest(unittest.TestCase):
         self.assertIn(ViolationCode.DUPLICATE_ARTIFACT, codes(report))
         self.assertTrue(report.accepted)
 
+    def test_conflicting_duplicate_artifact_rejected(self):
+        content = '{"sources": ["different"]}'
+        other = {
+            "name": "evidence-pack",
+            "media_type": "application/json",
+            "uri": "artifact://evidence-pack",
+            "checksum_sha256": hashlib.sha256(content.encode()).hexdigest(),
+            "content": content,
+        }
+        report = report_for(lambda d: d["artifacts"].append(other))
+        self.assertIn(ViolationCode.CONFLICTING_ARTIFACT, codes(report))
+        self.assertEqual(report.decision, Decision.REJECT)
+
+    def test_clean_duplicate_cannot_hide_corrupted_first_copy(self):
+        def mutate(d):
+            clean = dict(d["artifacts"][0])
+            d["artifacts"][0].update(content='{"sources": ["tampered"]}')
+            d["artifacts"].append(clean)
+
+        report = report_for(mutate)
+        self.assertIn(ViolationCode.CHECKSUM_MISMATCH, codes(report))
+        self.assertIn(ViolationCode.CONFLICTING_ARTIFACT, codes(report))
+        self.assertEqual(report.decision, Decision.REJECT)
+
+    def test_malformed_checksum_rejected_without_content(self):
+        def mutate(d):
+            d["artifacts"][0].update(checksum_sha256="abc123", content=None)
+
+        report = report_for(mutate)
+        self.assertIn(ViolationCode.CHECKSUM_MISMATCH, codes(report))
+        self.assertEqual(report.decision, Decision.REJECT)
+
 
 class IdentityAndPreconditionTest(unittest.TestCase):
     def test_wrong_sender_rejected(self):
@@ -160,6 +193,27 @@ class IdentityAndPreconditionTest(unittest.TestCase):
         report = report_for(lambda d: d.update(goal="Write a marketing post"))
         self.assertIn(ViolationCode.GOAL_MISMATCH, codes(report))
         self.assertEqual(report.decision, Decision.ACCEPT_WITH_WARNINGS)
+
+    def test_negative_tokens_used_rejected(self):
+        report = report_for(lambda d: d.update(tokens_used=-500))
+        self.assertIn(ViolationCode.CONSTRAINT_VIOLATION, codes(report))
+        self.assertEqual(report.decision, Decision.REJECT)
+
+    def test_future_handoff_warns_but_accepts(self):
+        report = report_for(
+            lambda d: d.update(
+                created_at=(NOW + timedelta(hours=2)).isoformat()
+            )
+        )
+        self.assertIn(ViolationCode.FUTURE_TIMESTAMP, codes(report))
+        self.assertEqual(report.decision, Decision.ACCEPT_WITH_WARNINGS)
+
+    def test_non_finite_confidence_rejected(self):
+        report = report_for(
+            lambda d: d["context"].update(confidence=math.nan)
+        )
+        self.assertIn(ViolationCode.CONSTRAINT_VIOLATION, codes(report))
+        self.assertEqual(report.decision, Decision.REJECT)
 
     def test_budget_exceeded_warns(self):
         report = report_for(lambda d: d.update(tokens_used=26000))

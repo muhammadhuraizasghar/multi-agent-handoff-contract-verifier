@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "multi-agent-handoff-contract-verifier"
-version = "0.1.0"
+version = "0.2.0"
 description = "Verify task handoffs between LLM agents against typed contracts, catching missing context, stale state, and unmet preconditions before the next agent runs"
 readme = "README.md"
 requires-python = ">=3.10"

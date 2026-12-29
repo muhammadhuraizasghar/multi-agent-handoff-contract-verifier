@@ -39,6 +39,7 @@ class ViolationCode(str, Enum):
     ARTIFACT_TYPE_MISMATCH = "artifact_type_mismatch"
     CHECKSUM_MISMATCH = "checksum_mismatch"
     DUPLICATE_ARTIFACT = "duplicate_artifact"
+    CONFLICTING_ARTIFACT = "conflicting_artifact"
     PRECONDITION_FAILED = "precondition_failed"
     PRECONDITION_UNEVALUABLE = "precondition_unevaluable"
     UNKNOWN_SENDER = "unknown_sender"

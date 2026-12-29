@@ -184,6 +184,21 @@ def cases() -> list[Case]:
             lambda d: d["artifacts"][0].update(checksum_sha256=None),
         ),
         Case("expired-handoff", True, _set("created_at", expired)),
+        Case(
+            "conflicting-duplicate-artifact",
+            True,
+            lambda d: d["artifacts"].append(
+                _evidence('{"sources": ["different"]}')
+            ),
+        ),
+        Case(
+            "malformed-checksum",
+            True,
+            lambda d: d["artifacts"][0].update(
+                checksum_sha256="not-a-sha256", content=None
+            ),
+        ),
+        Case("negative-tokens-used", True, _set("tokens_used", -500)),
         Case("wrong-sender", True, _set("sender", "scraper-agent")),
         Case("wrong-receiver", True, _set("receiver", "publisher-agent")),
         Case("old-contract-version", True, _set("contract_version", "1.0")),
@@ -195,6 +210,11 @@ def cases() -> list[Case]:
             "duplicate-artifact",
             False,
             lambda d: d["artifacts"].append(dict(d["artifacts"][0])),
+        ),
+        Case(
+            "future-handoff-timestamp",
+            False,
+            _set("created_at", (NOW + timedelta(hours=2)).isoformat()),
         ),
         Case(
             "future-snapshot-timestamp",
