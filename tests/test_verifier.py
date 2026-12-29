@@ -253,5 +253,46 @@ class ContractRoundTripTest(unittest.TestCase):
         self.assertEqual(len(rebuilt.preconditions), len(contract.preconditions))
 
 
+class MalformedInputTest(unittest.TestCase):
+    """Malformed JSON shapes are input errors, not verifier crashes.
+
+    A sender that emits artifacts as a list of strings, a null context, or
+    risks as a bare string used to crash from_dict with TypeError (or, for
+    risks, silently split the string into characters and accept). The CLI
+    and HTTP API only turn ValueError into a clean input-error response.
+    """
+
+    def test_non_object_top_level_rejected(self):
+        with self.assertRaises(ValueError):
+            Handoff.from_dict([])
+        with self.assertRaises(ValueError):
+            Contract.from_dict("contract")
+
+    def test_non_object_artifact_entry_rejected(self):
+        data = copy.deepcopy(valid_handoff_dict())
+        data["artifacts"] = ["evidence-pack"]
+        with self.assertRaises(ValueError):
+            Handoff.from_dict(data)
+
+    def test_null_context_rejected(self):
+        data = copy.deepcopy(valid_handoff_dict())
+        data["context"] = None
+        with self.assertRaises(ValueError):
+            Handoff.from_dict(data)
+
+    def test_risks_as_bare_string_rejected(self):
+        data = copy.deepcopy(valid_handoff_dict())
+        data["risks"] = "one source is a preprint"
+        data["acknowledged_risks"] = "one source is a preprint"
+        with self.assertRaises(ValueError):
+            Handoff.from_dict(data)
+
+    def test_contract_fields_as_object_rejected(self):
+        contract = demo_contract().to_dict()
+        contract["fields"] = {"topic": {"type": "string"}}
+        with self.assertRaises(ValueError):
+            Contract.from_dict(contract)
+
+
 if __name__ == "__main__":
     unittest.main()

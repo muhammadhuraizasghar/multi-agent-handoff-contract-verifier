@@ -16,6 +16,23 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
+def _require_dict(value: Any, what: str) -> dict[str, Any]:
+    # Malformed shapes must fail as input errors (ValueError), never as a
+    # TypeError crash: the CLI and HTTP API turn ValueError into a clean
+    # "input error" response, while a crash looks like a verifier bug and
+    # gives the sender nothing actionable.
+    if not isinstance(value, dict):
+        raise ValueError(f"{what} must be a JSON object, got {type(value).__name__}")
+    return value
+
+
+def _require_list(value: Any, what: str) -> list[Any]:
+    # A bare string is iterable, so list("oops") would silently become
+    # ['o', 'o', 'p', 's'] and could even satisfy risk acknowledgement.
+    if not isinstance(value, list):
+        raise ValueError(f"{what} must be a JSON array, got {type(value).__name__}")
+    return value
+
 
 class Severity(str, Enum):
     ERROR = "error"
@@ -98,6 +115,7 @@ class FieldSpec:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "FieldSpec":
+        data = _require_dict(data, "fieldspec entry")
         allowed = data.get("allowed")
         return cls(
             name=data["name"],
@@ -125,6 +143,7 @@ class ArtifactSpec:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "ArtifactSpec":
+        data = _require_dict(data, "artifactspec entry")
         return cls(
             name=data["name"],
             media_type=data.get("media_type"),
@@ -148,6 +167,7 @@ class Precondition:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Precondition":
+        data = _require_dict(data, "precondition entry")
         return cls(
             expression=data["expression"],
             description=data.get("description", ""),
@@ -171,16 +191,17 @@ class Contract:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Contract":
+        data = _require_dict(data, "contract")
         return cls(
             contract_id=data["contract_id"],
             version=str(data["version"]),
             sender=data["sender"],
             receiver=data["receiver"],
             goal=data.get("goal", ""),
-            fields=tuple(FieldSpec.from_dict(f) for f in data.get("fields", [])),
-            artifacts=tuple(ArtifactSpec.from_dict(a) for a in data.get("artifacts", [])),
+            fields=tuple(FieldSpec.from_dict(f) for f in _require_list(data.get("fields", []), "contract.fields")),
+            artifacts=tuple(ArtifactSpec.from_dict(a) for a in _require_list(data.get("artifacts", []), "contract.artifacts")),
             preconditions=tuple(
-                Precondition.from_dict(p) for p in data.get("preconditions", [])
+                Precondition.from_dict(p) for p in _require_list(data.get("preconditions", []), "contract.preconditions")
             ),
             max_handoff_age_seconds=data.get("max_handoff_age_seconds"),
             token_budget=data.get("token_budget"),
@@ -247,6 +268,7 @@ class Artifact:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Artifact":
+        data = _require_dict(data, "artifact entry")
         return cls(
             name=data["name"],
             media_type=data.get("media_type"),
@@ -273,6 +295,7 @@ class Handoff:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Handoff":
+        data = _require_dict(data, "handoff")
         created = data.get("created_at")
         return cls(
             handoff_id=data["handoff_id"],
@@ -281,12 +304,12 @@ class Handoff:
             sender=data["sender"],
             receiver=data["receiver"],
             goal=data.get("goal", ""),
-            context=dict(data.get("context", {})),
-            artifacts=[Artifact.from_dict(a) for a in data.get("artifacts", [])],
+            context=dict(_require_dict(data.get("context", {}), "handoff.context")),
+            artifacts=[Artifact.from_dict(a) for a in _require_list(data.get("artifacts", []), "handoff.artifacts")],
             created_at=parse_timestamp(created) if created else None,
             tokens_used=data.get("tokens_used"),
-            risks=list(data.get("risks", [])),
-            acknowledged_risks=list(data.get("acknowledged_risks", [])),
+            risks=list(_require_list(data.get("risks", []), "handoff.risks")),
+            acknowledged_risks=list(_require_list(data.get("acknowledged_risks", []), "handoff.acknowledged_risks")),
         )
 
 
