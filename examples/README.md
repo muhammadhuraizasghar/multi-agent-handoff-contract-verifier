@@ -46,3 +46,13 @@ confidence) belongs in `fields` with its bounds, and every "only start if"
 rule belongs in `preconditions`. Keep `require_checksum` on for artifacts the
 receiver will quote or execute, and set `max_handoff_age_seconds` to how long
 the sender's state stays true, not how long your queue usually takes.
+
+## Audit log walkthrough
+
+```bash
+PYTHONPATH=src python3 examples/audit-log-walkthrough.py
+```
+
+Records one accepted and one rejected decision in a temporary hash-chained
+audit log, verifies the chain, then hand-edits the rejected line and shows
+`verify_chain` reporting the break. Nothing is left on disk.
