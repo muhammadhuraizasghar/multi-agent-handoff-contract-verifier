@@ -76,6 +76,19 @@ class AuditLogTest(unittest.TestCase):
             self.assertFalse(intact)
 
 
+    def test_append_refuses_malformed_log_without_touching_it(self):
+        from handoff_verifier import Handoff, verify
+        from handoff_verifier.benchmark import NOW
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "audit.jsonl"
+            path.write_text('{"truncated"\n', encoding="utf-8")
+            log = AuditLog(path)
+            report = verify(demo_contract(), Handoff.from_dict(valid_handoff_dict()), now=NOW)
+            with self.assertRaisesRegex(ValueError, "refusing to append"):
+                log.append(report)
+            self.assertEqual(path.read_text(encoding="utf-8"), '{"truncated"\n')
+
     def test_verify_chain_reports_malformed_lines_instead_of_raising(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = AuditLog(Path(tmp) / "audit.log")

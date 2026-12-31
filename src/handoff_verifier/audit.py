@@ -32,8 +32,25 @@ class AuditLog:
             return GENESIS
         last = GENESIS
         for line in self.path.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                last = json.loads(line)["hash"]
+            if not line.strip():
+                continue
+            try:
+                entry = json.loads(line)
+                last = entry["hash"]
+            except (ValueError, KeyError, TypeError) as exc:
+                # Appending onto a truncated or hand-edited log would chain
+                # the new decision to a hash nobody can verify. Refuse with
+                # an actionable error instead of crashing, and leave the
+                # file untouched so the damage stays inspectable.
+                raise ValueError(
+                    f"audit log {self.path} is malformed; refusing to append "
+                    "until it is repaired or rotated"
+                ) from exc
+            if not isinstance(last, str):
+                raise ValueError(
+                    f"audit log {self.path} is malformed; refusing to append "
+                    "until it is repaired or rotated"
+                )
         return last
 
     def append(self, report: VerificationReport) -> dict[str, Any]:
