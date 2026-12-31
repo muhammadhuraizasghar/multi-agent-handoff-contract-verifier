@@ -90,7 +90,14 @@ def cmd_verify(args: argparse.Namespace) -> int:
         return 1
     report = verify(contract, handoff)
     if args.audit_log:
-        AuditLog(args.audit_log).append(report)
+        try:
+            AuditLog(args.audit_log).append(report)
+        except (OSError, ValueError) as exc:
+            # An unwritable or malformed audit log is an input error
+            # (exit 1), not a traceback, and it must not look like a
+            # rejection (exit 2) to a shell gate.
+            print(f"audit log error: {exc}", file=sys.stderr)
+            return 1
     if args.json:
         print(json.dumps(report.to_dict(), indent=2))
     else:

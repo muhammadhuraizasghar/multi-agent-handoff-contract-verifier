@@ -115,6 +115,18 @@ class CliAndHttpTest(unittest.TestCase):
     def test_demo_rejects_with_exit_code_2(self):
         self.assertEqual(main(["demo"]), 2)
 
+    def test_verify_with_malformed_audit_log_exits_1(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            contract = Path(tmp) / "contract.json"
+            handoff = Path(tmp) / "handoff.json"
+            audit = Path(tmp) / "audit.jsonl"
+            contract.write_text(json.dumps(demo_contract().to_dict()), encoding="utf-8")
+            handoff.write_text(json.dumps(valid_handoff_dict()), encoding="utf-8")
+            audit.write_text('{"truncated"\n', encoding="utf-8")
+            code = main(["verify", "--contract", str(contract),
+                         "--handoff", str(handoff), "--audit-log", str(audit)])
+            self.assertEqual(code, 1)
+
     def test_eval_runs(self):
         self.assertEqual(main(["eval"]), 0)
 
