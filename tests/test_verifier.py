@@ -15,6 +15,7 @@ from handoff_verifier import (
     verify,
 )
 from handoff_verifier.benchmark import NOW
+from handoff_verifier.models import parse_timestamp
 
 
 def report_for(mutate=None):
@@ -296,3 +297,23 @@ class MalformedInputTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ParseTimestampTest(unittest.TestCase):
+    def test_accepted_forms(self):
+        self.assertEqual(parse_timestamp("2026-12-29T10:00:00Z").hour, 10)
+        self.assertEqual(parse_timestamp("2026-12-29T10:00:00+05:00").utcoffset(),
+                         timedelta(hours=5))
+        # Naive strings are read as UTC, epoch seconds as UTC.
+        self.assertIsNotNone(parse_timestamp("2026-12-29 10:00:00").tzinfo)
+        self.assertEqual(parse_timestamp(0).year, 1970)
+
+    def test_unusable_values_return_none_instead_of_raising(self):
+        for value in (None, True, "not a date", {}, 10**20,
+                      float("inf"), float("nan")):
+            self.assertIsNone(parse_timestamp(value), repr(value))
+
+    def test_handoff_with_out_of_range_created_at_does_not_crash(self):
+        data = valid_handoff_dict()
+        data["created_at"] = 10**20
+        handoff = Handoff.from_dict(data)
+        self.assertIsNone(handoff.created_at)

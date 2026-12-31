@@ -353,7 +353,14 @@ def parse_timestamp(value: Any) -> datetime | None:
     if value is None:
         return None
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return datetime.fromtimestamp(float(value), tz=timezone.utc)
+        try:
+            return datetime.fromtimestamp(float(value), tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            # Out-of-range or non-finite epoch (1e20, inf, NaN) is an
+            # unusable timestamp, like an unparseable string: return None
+            # so freshness checks warn instead of crashing the verifier
+            # on hostile or buggy sender input.
+            return None
     if isinstance(value, str):
         text = value.strip()
         if text.endswith("Z"):
