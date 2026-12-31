@@ -55,11 +55,14 @@ def _eval_node(node: ast.AST, context: dict[str, Any]) -> Any:
     if isinstance(node, (ast.List, ast.Tuple)):
         return [_eval_node(elt, context) for elt in node.elts]
     if isinstance(node, ast.BoolOp):
-        values = [_eval_node(v, context) for v in node.values]
+        # Short-circuit like Python: "ready or fallback_name" must not raise
+        # on the right side when the left side already decides the result.
+        # Eager evaluation made such preconditions unevaluable instead of
+        # satisfied, rejecting handoffs the contract meant to accept.
         if isinstance(node.op, ast.And):
-            return all(values)
+            return all(_eval_node(v, context) for v in node.values)
         if isinstance(node.op, ast.Or):
-            return any(values)
+            return any(_eval_node(v, context) for v in node.values)
         raise ExpressionError("unsupported boolean operator")
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
         return not _eval_node(node.operand, context)

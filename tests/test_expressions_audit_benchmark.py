@@ -20,6 +20,14 @@ class ExpressionTest(unittest.TestCase):
     def test_chained_comparison(self):
         self.assertTrue(evaluate("0 <= confidence <= 1", {"confidence": 0.5}))
 
+    def test_boolean_operators_short_circuit(self):
+        # The deciding side must not evaluate the other side: a fallback
+        # name that is absent from context is fine when it is never read.
+        self.assertTrue(evaluate("ready or fallback_name", {"ready": True}))
+        self.assertFalse(evaluate("ready and fallback_name", {"ready": False}))
+        with self.assertRaises(ExpressionError):
+            evaluate("ready or fallback_name", {"ready": False})
+
     def test_unknown_name_raises(self):
         with self.assertRaises(ExpressionError):
             evaluate("missing_name == 1", {})
