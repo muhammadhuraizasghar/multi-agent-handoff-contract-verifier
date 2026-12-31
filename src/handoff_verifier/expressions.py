@@ -35,11 +35,19 @@ def evaluate(expression: str, context: dict[str, Any]) -> bool:
     ``true``/``false``/``null`` are accepted as aliases for the Python
     literals so contracts written in JSON style work unchanged.
     """
+    # A contract is JSON data, so a precondition can arrive as a number or
+    # null, and a hostile or generated contract can nest "not" thousands of
+    # times. Both must surface as an unevaluable precondition, not crash
+    # the verifier with TypeError or RecursionError.
+    if not isinstance(expression, str) or not expression.strip():
+        raise ExpressionError("precondition expression must be a non-empty string")
     try:
         tree = ast.parse(expression, mode="eval")
+        return bool(_eval_node(tree.body, context))
     except SyntaxError as exc:
         raise ExpressionError(f"invalid expression: {exc.msg}") from exc
-    return bool(_eval_node(tree.body, context))
+    except (ValueError, RecursionError) as exc:
+        raise ExpressionError(f"invalid expression: {exc}") from exc
 
 
 def _eval_node(node: ast.AST, context: dict[str, Any]) -> Any:

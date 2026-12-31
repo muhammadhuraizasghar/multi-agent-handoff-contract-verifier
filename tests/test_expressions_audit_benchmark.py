@@ -28,6 +28,11 @@ class ExpressionTest(unittest.TestCase):
         with self.assertRaises(ExpressionError):
             evaluate("ready or fallback_name", {"ready": False})
 
+    def test_non_string_and_deeply_nested_expressions_raise_cleanly(self):
+        for bad in (123, None, "", "   ", "not " * 3000 + "true"):
+            with self.assertRaises(ExpressionError, msg=repr(bad)[:40]):
+                evaluate(bad, {})
+
     def test_unknown_name_raises(self):
         with self.assertRaises(ExpressionError):
             evaluate("missing_name == 1", {})
