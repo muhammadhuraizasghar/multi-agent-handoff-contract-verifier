@@ -109,6 +109,17 @@ curl -s -X POST localhost:8000/verify \
 `POST /verify` returns `200` with the report on accept and `422` on reject.
 `GET /eval` returns the benchmark result as JSON.
 
+CLI exit codes mirror that split for shell pipelines: `0` accepted, `2`
+rejected, `1` usage or input error (unreadable file, malformed JSON, a
+contract or handoff that is not a JSON object). A gate between agents can
+therefore distinguish "the handoff failed the contract" from "the gate
+itself was invoked wrong" without parsing output.
+
+Preconditions short-circuit like Python, so a fallback is safe:
+`ready or fallback_flag` does not raise when `ready` is true and
+`fallback_flag` is absent from the context. It only becomes
+`precondition_unevaluable` when the missing name is actually read.
+
 With the optional FastAPI extra:
 
 ```bash
@@ -187,7 +198,7 @@ src/handoff_verifier/
   cli.py          demo / eval / verify / serve commands
   server.py       zero-dependency HTTP API
   api.py          optional FastAPI application
-tests/            47 tests, standard-library unittest, pytest compatible
+tests/            57 tests, standard-library unittest, pytest compatible
 examples/         contract and handoff JSON you can run immediately
 docs/             project PDF
 ```
