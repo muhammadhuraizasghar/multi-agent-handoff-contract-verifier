@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased - 2026-12-31
+
+- Non-string or deeply nested precondition expressions now report
+  `precondition_unevaluable` instead of crashing with `TypeError` or
+  `RecursionError`.
+- Appending to a malformed audit log refuses with an actionable error and
+  leaves the file untouched; the CLI maps that to exit code 1.
+- A bare-string `allowed` set in a contract is an input error instead of
+  silently splitting into single characters.
+- The HTTP API answers a malformed or negative `Content-Length` with 400
+  instead of dropping the connection.
+- Five new tests (62 total, all passing); benchmark unchanged at 34 cases,
+  precision and recall 1.000.
+
 ## Unreleased - 2026-12-30
 
 - Precondition `and`/`or` now short-circuit: `ready or fallback_flag` no

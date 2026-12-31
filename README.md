@@ -198,7 +198,7 @@ src/handoff_verifier/
   cli.py          demo / eval / verify / serve commands
   server.py       zero-dependency HTTP API
   api.py          optional FastAPI application
-tests/            57 tests, standard-library unittest, pytest compatible
+tests/            62 tests, standard-library unittest, pytest compatible
 examples/         contract and handoff JSON you can run immediately
 docs/             project PDF
 ```
