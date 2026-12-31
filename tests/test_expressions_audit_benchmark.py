@@ -136,6 +136,30 @@ class CliAndHttpTest(unittest.TestCase):
         self.assertEqual(status, 422)
         self.assertEqual(body["decision"], "reject")
 
+    def test_http_malformed_content_length_returns_400(self):
+        import socket
+        import threading
+        from http.server import ThreadingHTTPServer
+
+        from handoff_verifier.server import Handler
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            for header in ("banana", "-5"):
+                with socket.create_connection(server.server_address, timeout=5) as sock:
+                    sock.sendall(
+                        f"POST /verify HTTP/1.1\r\nHost: x\r\n"
+                        f"Content-Length: {header}\r\nConnection: close\r\n\r\n".encode()
+                    )
+                    response = sock.recv(4096).decode("utf-8", "replace")
+                self.assertIn("400", response.splitlines()[0], header)
+                self.assertIn("invalid Content-Length", response)
+        finally:
+            server.shutdown()
+            server.server_close()
+
     def test_http_verify_bad_payload(self):
         status, body = handle_verify({"contract": {}})
         self.assertEqual(status, 400)

@@ -51,7 +51,15 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/verify":
             self._send(404, {"error": "not found"})
             return
-        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0:
+            # A malformed or negative Content-Length used to crash the
+            # handler (or block reading to EOF); answer 400 instead.
+            self._send(400, {"error": "invalid Content-Length"})
+            return
         try:
             payload = json.loads(self.rfile.read(length) or b"{}")
         except ValueError:
