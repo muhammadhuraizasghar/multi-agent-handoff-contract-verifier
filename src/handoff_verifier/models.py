@@ -117,6 +117,11 @@ class FieldSpec:
     def from_dict(cls, data: dict[str, Any]) -> "FieldSpec":
         data = _require_dict(data, "fieldspec entry")
         allowed = data.get("allowed")
+        if allowed is not None:
+            # tuple("fast") is ('f', 'a', 's', 't'): a bare string would
+            # silently turn into single-character allowed values and then
+            # reject every real handoff for a contract authoring mistake.
+            allowed = tuple(_require_list(allowed, "fieldspec.allowed"))
         return cls(
             name=data["name"],
             type_name=data.get("type", data.get("type_name", "any")),
@@ -126,7 +131,7 @@ class FieldSpec:
             max_length=data.get("max_length"),
             minimum=data.get("minimum"),
             maximum=data.get("maximum"),
-            allowed=tuple(allowed) if allowed is not None else None,
+            allowed=allowed,
             max_age_seconds=data.get("max_age_seconds"),
             timestamp_field=data.get("timestamp_field"),
         )

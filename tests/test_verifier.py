@@ -288,6 +288,12 @@ class MalformedInputTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             Handoff.from_dict(data)
 
+    def test_allowed_as_bare_string_rejected(self):
+        contract = demo_contract().to_dict()
+        contract["fields"][0]["allowed"] = "fast"
+        with self.assertRaises(ValueError):
+            Contract.from_dict(contract)
+
     def test_contract_fields_as_object_rejected(self):
         contract = demo_contract().to_dict()
         contract["fields"] = {"topic": {"type": "string"}}
