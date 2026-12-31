@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased - 2026-12-30
+
+- Precondition `and`/`or` now short-circuit: `ready or fallback_flag` no
+  longer raises `precondition_unevaluable` when `ready` is true and the
+  fallback name is absent from the context.
+- `AuditLog.verify_chain` reports a malformed line (truncated write, hand
+  edit, wrong file) as a broken chain with the count of trusted entries
+  before it, instead of raising `JSONDecodeError` or `KeyError`.
+- Out-of-range or non-finite epoch timestamps (`1e20`, infinity, NaN) are
+  treated as unusable timestamps instead of crashing `parse_timestamp`
+  with `OverflowError`; freshness checks warn as they do for unparseable
+  strings.
+- Runnable `examples/audit-log-walkthrough.py`; CLI exit codes and
+  precondition short-circuiting documented in the README. Five new tests
+  (57 total, all passing); benchmark unchanged at 34 cases, precision
+  and recall 1.000.
+
 ## 0.2.0 - 2026-12-29
 
 - Conflicting duplicate artifacts now reject the handoff: every attached
