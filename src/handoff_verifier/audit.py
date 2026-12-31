@@ -47,7 +47,14 @@ class AuditLog:
         return entry
 
     def verify_chain(self) -> tuple[bool, int]:
-        """Return (chain intact, number of entries)."""
+        """Return (chain intact, number of entries).
+
+        A malformed line (truncated write, hand edit, wrong file) is a
+        broken chain, not an exception: the caller asked whether the log
+        can be trusted, and "no, after N good entries" is the answer.
+        Raising JSONDecodeError or KeyError here crashed the check that
+        exists precisely to inspect untrusted logs.
+        """
         if not self.path.exists():
             return True, 0
         previous = GENESIS
@@ -55,7 +62,12 @@ class AuditLog:
         for line in self.path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
-            entry = json.loads(line)
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                return False, count
+            if not isinstance(entry, dict) or "report" not in entry:
+                return False, count
             if entry.get("previous") != previous:
                 return False, count
             if entry.get("hash") != _line_hash(previous, entry["report"]):

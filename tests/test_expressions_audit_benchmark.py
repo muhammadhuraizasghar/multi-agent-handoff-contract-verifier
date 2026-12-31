@@ -71,6 +71,16 @@ class AuditLogTest(unittest.TestCase):
             self.assertFalse(intact)
 
 
+    def test_verify_chain_reports_malformed_lines_instead_of_raising(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = AuditLog(Path(tmp) / "audit.log")
+            Path(tmp, "audit.log").write_text("not json\n")
+            self.assertEqual(log.verify_chain(), (False, 0))
+            Path(tmp, "audit.log").write_text('{"previous": "x"}\n')
+            self.assertEqual(log.verify_chain(), (False, 0))
+            Path(tmp, "audit.log").write_text('["a", "list"]\n')
+            self.assertEqual(log.verify_chain(), (False, 0))
+
 class BenchmarkTest(unittest.TestCase):
     def test_contract_verifier_beats_schema_only(self):
         result = run_benchmark()
