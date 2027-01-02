@@ -19,6 +19,12 @@ from .benchmark import run_benchmark
 from .models import Contract, Handoff
 from .verifier import verify
 
+# A handoff payload is JSON metadata plus optional inline artifact text;
+# anything past this is not a handoff. Without a cap, a declared
+# Content-Length of gigabytes made the handler block reading (and
+# buffering) a body that may never arrive.
+MAX_BODY_BYTES = 5_000_000
+
 
 def handle_verify(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     try:
@@ -59,6 +65,9 @@ class Handler(BaseHTTPRequestHandler):
             # A malformed or negative Content-Length used to crash the
             # handler (or block reading to EOF); answer 400 instead.
             self._send(400, {"error": "invalid Content-Length"})
+            return
+        if length > MAX_BODY_BYTES:
+            self._send(413, {"error": f"body exceeds {MAX_BODY_BYTES} bytes"})
             return
         try:
             payload = json.loads(self.rfile.read(length) or b"{}")

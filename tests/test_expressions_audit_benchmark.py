@@ -165,9 +165,48 @@ class CliAndHttpTest(unittest.TestCase):
                         f"POST /verify HTTP/1.1\r\nHost: x\r\n"
                         f"Content-Length: {header}\r\nConnection: close\r\n\r\n".encode()
                     )
-                    response = sock.recv(4096).decode("utf-8", "replace")
+                    # Read to close: one recv() can return only the headers,
+                    # with the JSON body in the next packet.
+                    chunks = []
+                    while True:
+                        chunk = sock.recv(4096)
+                        if not chunk:
+                            break
+                        chunks.append(chunk)
+                    response = b"".join(chunks).decode("utf-8", "replace")
                 self.assertIn("400", response.splitlines()[0], header)
                 self.assertIn("invalid Content-Length", response)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_http_oversized_body_returns_413_without_reading_it(self):
+        import socket
+        import threading
+        from http.server import ThreadingHTTPServer
+
+        from handoff_verifier.server import MAX_BODY_BYTES, Handler
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with socket.create_connection(server.server_address, timeout=5) as sock:
+                # Declare an oversized body but never send it: the 413 must
+                # come from the header alone, not after reading the body.
+                sock.sendall(
+                    f"POST /verify HTTP/1.1\r\nHost: x\r\n"
+                    f"Content-Length: {MAX_BODY_BYTES + 1}\r\n"
+                    "Connection: close\r\n\r\n".encode()
+                )
+                chunks = []
+                while True:
+                    chunk = sock.recv(4096)
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                response = b"".join(chunks).decode("utf-8", "replace")
+            self.assertIn("413", response.splitlines()[0])
         finally:
             server.shutdown()
             server.server_close()
