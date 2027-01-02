@@ -11,6 +11,7 @@ so the core has zero third-party dependencies.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -31,6 +32,28 @@ def _require_list(value: Any, what: str) -> list[Any]:
     # ['o', 'o', 'p', 's'] and could even satisfy risk acknowledgement.
     if not isinstance(value, list):
         raise ValueError(f"{what} must be a JSON array, got {type(value).__name__}")
+    return value
+
+
+def _optional_number(value: Any, what: str) -> float | None:
+    # Numeric contract limits arrive as JSON data. A string limit such as
+    # minimum: "high" used to be stored as-is and then crash verify() with
+    # a TypeError on the first comparison, instead of failing as the input
+    # error it is. Booleans and non-finite values are not usable limits.
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"{what} must be a finite number, got {value!r}")
+    return value
+
+
+def _optional_count(value: Any, what: str) -> int | None:
+    # Length and budget limits must be non-negative integers; a float or
+    # string here breaks the same comparisons _optional_number guards.
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{what} must be a non-negative integer, got {value!r}")
     return value
 
 
@@ -127,12 +150,12 @@ class FieldSpec:
             type_name=data.get("type", data.get("type_name", "any")),
             required=bool(data.get("required", True)),
             allow_empty=bool(data.get("allow_empty", False)),
-            min_length=data.get("min_length"),
-            max_length=data.get("max_length"),
-            minimum=data.get("minimum"),
-            maximum=data.get("maximum"),
+            min_length=_optional_count(data.get("min_length"), "fieldspec.min_length"),
+            max_length=_optional_count(data.get("max_length"), "fieldspec.max_length"),
+            minimum=_optional_number(data.get("minimum"), "fieldspec.minimum"),
+            maximum=_optional_number(data.get("maximum"), "fieldspec.maximum"),
             allowed=allowed,
-            max_age_seconds=data.get("max_age_seconds"),
+            max_age_seconds=_optional_number(data.get("max_age_seconds"), "fieldspec.max_age_seconds"),
             timestamp_field=data.get("timestamp_field"),
         )
 
@@ -208,8 +231,8 @@ class Contract:
             preconditions=tuple(
                 Precondition.from_dict(p) for p in _require_list(data.get("preconditions", []), "contract.preconditions")
             ),
-            max_handoff_age_seconds=data.get("max_handoff_age_seconds"),
-            token_budget=data.get("token_budget"),
+            max_handoff_age_seconds=_optional_number(data.get("max_handoff_age_seconds"), "contract.max_handoff_age_seconds"),
+            token_budget=_optional_count(data.get("token_budget"), "contract.token_budget"),
             require_risk_acknowledgement=bool(
                 data.get("require_risk_acknowledgement", False)
             ),

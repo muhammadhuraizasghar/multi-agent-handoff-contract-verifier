@@ -323,3 +323,17 @@ class ParseTimestampTest(unittest.TestCase):
         data["created_at"] = 10**20
         handoff = Handoff.from_dict(data)
         self.assertIsNone(handoff.created_at)
+
+
+class ContractNumericLimitTest(unittest.TestCase):
+    def test_non_numeric_contract_limits_are_input_errors(self):
+        base = {"contract_id": "c", "version": "1", "sender": "a", "receiver": "b"}
+        for mutate in (
+            {"fields": [{"name": "x", "type": "number", "minimum": "high"}]},
+            {"fields": [{"name": "x", "type": "string", "min_length": "3"}]},
+            {"fields": [{"name": "x", "max_age_seconds": float("inf")}]},
+            {"token_budget": "1000"},
+            {"max_handoff_age_seconds": True},
+        ):
+            with self.assertRaises(ValueError, msg=str(mutate)):
+                Contract.from_dict({**base, **mutate})
