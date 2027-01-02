@@ -211,6 +211,27 @@ class CliAndHttpTest(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_http_routes_ignore_query_string(self):
+        import threading
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+
+        from handoff_verifier.server import Handler
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            host, port = server.server_address
+            with urllib.request.urlopen(
+                f"http://{host}:{port}/health?probe=1", timeout=5
+            ) as response:
+                self.assertEqual(response.status, 200)
+                self.assertIn(b'"ok"', response.read())
+        finally:
+            server.shutdown()
+            server.server_close()
+
     def test_http_verify_bad_payload(self):
         status, body = handle_verify({"contract": {}})
         self.assertEqual(status, 400)

@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+from urllib.parse import urlsplit
 
 from .benchmark import run_benchmark
 from .models import Contract, Handoff
@@ -46,15 +47,18 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self) -> None:  # noqa: N802 - http.server API
-        if self.path == "/health":
+        # Route on the path only: health checks and proxies commonly add
+        # a query string (/health?probe=1), which used to 404.
+        path = urlsplit(self.path).path
+        if path == "/health":
             self._send(200, {"status": "ok"})
-        elif self.path == "/eval":
+        elif path == "/eval":
             self._send(200, run_benchmark())
         else:
             self._send(404, {"error": "not found"})
 
     def do_POST(self) -> None:  # noqa: N802 - http.server API
-        if self.path != "/verify":
+        if urlsplit(self.path).path != "/verify":
             self._send(404, {"error": "not found"})
             return
         try:
