@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased - 2027-01-01
+- Non-numeric contract limits (a string `minimum`, `min_length`,
+  `max_age_seconds`, `token_budget`, or `max_handoff_age_seconds`, and
+  non-finite values) are input errors at load time instead of crashing
+  `verify()` with a `TypeError` on the first comparison.
+- Non-string artifact fields (numeric checksum, object content, list
+  name) are input errors instead of crashing the digest check.
+- The HTTP API caps request bodies at 5 MB and answers 413 from the
+  declared `Content-Length` alone, without reading an oversized body.
+- HTTP routing ignores the query string, so `/health?probe=1` works.
+- Four new tests (66 total, all passing); benchmark unchanged at 34
+  cases, precision and recall 1.000.
+
 ## Unreleased - 2026-12-31
 
 - Non-string or deeply nested precondition expressions now report
