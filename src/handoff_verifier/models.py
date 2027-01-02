@@ -57,6 +57,14 @@ def _optional_count(value: Any, what: str) -> int | None:
     return value
 
 
+def _optional_string(value: Any, what: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"{what} must be a string, got {type(value).__name__}")
+    return value
+
+
 class Severity(str, Enum):
     ERROR = "error"
     WARNING = "warning"
@@ -297,12 +305,21 @@ class Artifact:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Artifact":
         data = _require_dict(data, "artifact entry")
+        # Artifact fields are compared, hashed, and used as dict keys in
+        # verify(). A numeric checksum crashed the digest regex, object
+        # content crashed .encode(), and a list name is unhashable; all
+        # three are sender input errors, not verifier crashes.
+        name = data["name"]
+        if not isinstance(name, str) or not name:
+            raise ValueError("artifact.name must be a non-empty string")
         return cls(
-            name=data["name"],
-            media_type=data.get("media_type"),
-            uri=data.get("uri"),
-            checksum_sha256=data.get("checksum_sha256"),
-            content=data.get("content"),
+            name=name,
+            media_type=_optional_string(data.get("media_type"), "artifact.media_type"),
+            uri=_optional_string(data.get("uri"), "artifact.uri"),
+            checksum_sha256=_optional_string(
+                data.get("checksum_sha256"), "artifact.checksum_sha256"
+            ),
+            content=_optional_string(data.get("content"), "artifact.content"),
         )
 
 

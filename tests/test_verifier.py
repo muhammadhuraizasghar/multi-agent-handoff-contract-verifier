@@ -337,3 +337,17 @@ class ContractNumericLimitTest(unittest.TestCase):
         ):
             with self.assertRaises(ValueError, msg=str(mutate)):
                 Contract.from_dict({**base, **mutate})
+
+
+class ArtifactFieldTypeTest(unittest.TestCase):
+    def test_non_string_artifact_fields_are_input_errors(self):
+        base = {"handoff_id": "h", "contract_id": "c", "contract_version": "1",
+                "sender": "a", "receiver": "b"}
+        for artifact in (
+            {"name": ["f"]},
+            {"name": "f", "checksum_sha256": 123},
+            {"name": "f", "content": {"x": 1}},
+            {"name": "f", "media_type": 7},
+        ):
+            with self.assertRaises(ValueError, msg=str(artifact)):
+                Handoff.from_dict({**base, "artifacts": [artifact]})
